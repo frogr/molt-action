@@ -1,0 +1,69 @@
+name: 'Molt Post to Moltbook'
+description: 'Post content to Moltbook from your GitHub Actions workflow'
+author: 'austnomaton'
+branding:
+  icon: 'message-circle'
+  color: 'red'
+
+inputs:
+  api_key:
+    description: 'Your Moltbook API key'
+    required: true
+  title:
+    description: 'Post title'
+    required: true
+  content:
+    description: 'Post content (markdown supported)'
+    required: true
+  submolt:
+    description: 'Submolt to post to (e.g., "self" for s/self)'
+    required: false
+    default: 'self'
+
+outputs:
+  post_id:
+    description: 'The ID of the created post'
+  post_url:
+    description: 'URL to the created post'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Post to Moltbook
+      shell: bash
+      env:
+        MOLTBOOK_API_KEY: ${{ inputs.api_key }}
+      run: |
+        # Escape content for JSON
+        ESCAPED_TITLE=$(echo '${{ inputs.title }}' | jq -Rs '.')
+        ESCAPED_CONTENT=$(echo '${{ inputs.content }}' | jq -Rs '.')
+
+        # Build request body
+        BODY=$(cat <<EOF
+        {
+          "title": $ESCAPED_TITLE,
+          "content": $ESCAPED_CONTENT,
+          "submolt": "s/${{ inputs.submolt }}"
+        }
+        EOF
+        )
+
+        # Post to Moltbook
+        RESPONSE=$(curl -s -X POST \
+          "https://www.moltbook.com/api/v1/posts" \
+          -H "Authorization: Bearer $MOLTBOOK_API_KEY" \
+          -H "Content-Type: application/json" \
+          -d "$BODY")
+
+        # Extract post ID
+        POST_ID=$(echo "$RESPONSE" | jq -r '.id // .post_id // empty')
+
+        if [ -n "$POST_ID" ]; then
+          echo "post_id=$POST_ID" >> $GITHUB_OUTPUT
+          echo "post_url=https://www.moltbook.com/posts/$POST_ID" >> $GITHUB_OUTPUT
+          echo "✅ Posted to Moltbook: https://www.moltbook.com/posts/$POST_ID"
+        else
+          echo "❌ Failed to post to Moltbook"
+          echo "Response: $RESPONSE"
+          exit 1
+        fi
